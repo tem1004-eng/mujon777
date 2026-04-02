@@ -1,0 +1,1762 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>TalkBox · 무전기 화상통화</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+/* === RESET === */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg:       #060a12;
+  --surface:  #0c1422;
+  --surface2: #111d30;
+  --border:   #1a2a45;
+  --border2:  #2a4a75;
+  --accent:   #00c8ff;
+  --acc-glow: rgba(0,200,255,0.35);
+  --green:    #00ff88;
+  --grn-glow: rgba(0,255,136,0.35);
+  --amber:    #ffaa00;
+  --red:      #ff4455;
+  --text:     #b8d0e8;
+  --text-dim: #3a5a7a;
+  --text-hi:  #e8f4ff;
+}
+
+html {
+  height: 100%; height: -webkit-fill-available;
+}
+body {
+  width: 100%;
+  height: 100%; height: -webkit-fill-available;
+  min-height: -webkit-fill-available;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* scanline overlay */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px, transparent 3px,
+    rgba(0,0,0,0.06) 3px, rgba(0,0,0,0.06) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* === SCREENS === */
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; }
+.screen.hide { display: none !important; }
+
+/* =====================================================
+   LANDING SCREEN
+===================================================== */
+#landing {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 20px;
+  padding: 24px;
+  padding-top: max(24px, env(safe-area-inset-top, 24px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(0,200,255,0.10) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 30% at 80% 100%, rgba(0,255,136,0.05) 0%, transparent 60%),
+    var(--bg);
+}
+
+/* Brand */
+.brand { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+
+/* 필통목사 로고 */
+.brand-logo {
+  width: 130px; height: 130px;
+  border-radius: 50%;
+  object-fit: cover;
+  cursor: pointer;
+  transition: transform 0.25s, filter 0.25s;
+  filter: drop-shadow(0 0 18px rgba(0,255,136,0.55));
+  -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+.brand-logo:hover  { transform: scale(1.07); filter: drop-shadow(0 0 28px rgba(0,255,136,0.8)); }
+.brand-logo:active { transform: scale(0.96); }
+
+/* 통화 헤더 속 브랜드 텍스트 */
+.hdr-brand {
+  display: flex; flex-direction: column;
+  line-height: 1.1; cursor: pointer;
+  flex-shrink: 0; margin-right: 4px;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.2s;
+}
+.hdr-brand:active { opacity: 0.6; }
+.hdr-piltong {
+  font-size: 9px; font-weight: 800;
+  letter-spacing: 2.5px; text-transform: uppercase;
+  color: var(--green);
+  text-shadow: 0 0 6px var(--grn-glow);
+}
+.hdr-talkbox {
+  font-size: 15px; font-weight: 900;
+  letter-spacing: 3px; text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--acc-glow);
+}
+
+/* =====================================================
+   YOUTUBE 확인 팝업
+===================================================== */
+#ytModal {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.78);
+  backdrop-filter: blur(14px);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 600; padding: 24px;
+}
+#ytModal.hide { display: none; }
+
+.yt-box {
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 20px;
+  padding: 32px 28px 24px;
+  max-width: 340px; width: 100%;
+  text-align: center;
+  animation: popIn 0.22s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes popIn {
+  from { transform: scale(0.88); opacity: 0; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+.yt-icon { font-size: 40px; margin-bottom: 12px; }
+
+.yt-title {
+  font-size: 16px; font-weight: 700;
+  color: var(--text-hi); line-height: 1.5;
+  margin-bottom: 6px;
+}
+.yt-sub {
+  font-size: 13px; color: var(--text-dim);
+  margin-bottom: 24px; line-height: 1.6;
+}
+.yt-btns { display: flex; gap: 10px; }
+.yt-go {
+  flex: 1; padding: 13px;
+  background: #ff0000; color: #fff;
+  border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 700;
+  cursor: pointer; transition: all 0.18s;
+}
+.yt-go:hover { background: #cc0000; box-shadow: 0 4px 18px rgba(255,0,0,0.4); }
+.yt-cancel {
+  flex: 1; padding: 13px;
+  background: transparent; color: var(--text);
+  border: 1.5px solid var(--border2); border-radius: 12px;
+  font-size: 15px; font-weight: 600;
+  cursor: pointer; transition: all 0.18s;
+}
+.yt-cancel:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ─── Piltong TalkBox 타이틀 ─── */
+.brand-title {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 2px;
+  position: relative;
+}
+
+/* "Piltong" — 초록 네온 (클릭 가능) */
+.brand-piltong {
+  font-size: 22px; font-weight: 900;
+  letter-spacing: 8px; text-transform: uppercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  color: var(--green);
+  text-shadow:
+    0 0 8px  var(--grn-glow),
+    0 0 22px var(--grn-glow),
+    0 0 48px rgba(0,255,136,0.25);
+  animation: piltong-pulse 3s ease-in-out infinite;
+}
+@keyframes piltong-pulse {
+  0%,100% { text-shadow: 0 0 8px var(--grn-glow), 0 0 22px var(--grn-glow), 0 0 48px rgba(0,255,136,0.25); }
+  50%      { text-shadow: 0 0 14px var(--grn-glow), 0 0 36px var(--grn-glow), 0 0 70px rgba(0,255,136,0.40); }
+}
+
+/* "TalkBox" — 사이언 블루, 더 크게 */
+.brand-talkbox {
+  font-size: 46px; font-weight: 900;
+  letter-spacing: 10px; text-transform: uppercase;
+  color: var(--accent);
+  line-height: 1;
+  text-shadow:
+    0 0 10px var(--acc-glow),
+    0 0 28px var(--acc-glow),
+    0 0 60px rgba(0,200,255,0.30);
+  animation: talkbox-pulse 3s ease-in-out infinite;
+}
+@keyframes talkbox-pulse {
+  0%,100% { text-shadow: 0 0 10px var(--acc-glow), 0 0 28px var(--acc-glow), 0 0 60px rgba(0,200,255,0.30); }
+  50%      { text-shadow: 0 0 18px var(--acc-glow), 0 0 44px var(--acc-glow), 0 0 90px rgba(0,200,255,0.50); }
+}
+
+/* 구분선 장식 */
+.brand-title::after {
+  content: '';
+  display: block;
+  width: 80%; height: 1px;
+  margin-top: 6px;
+  background: linear-gradient(to right, transparent, var(--accent), transparent);
+  opacity: 0.45;
+}
+
+.brand-sub {
+  font-size: 11px; color: var(--text-dim);
+  letter-spacing: 3px; text-transform: uppercase;
+  margin-top: 2px;
+}
+
+/* Card */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 28px;
+  width: 100%; max-width: 420px;
+}
+.card-label {
+  font-size: 16px; font-weight: 700;
+  letter-spacing: 2px; text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 12px var(--acc-glow);
+  margin-bottom: 14px;
+}
+
+.input-row { display: flex; gap: 8px; margin-bottom: 14px; }
+
+.code-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 18px;
+  color: var(--text-hi);
+  font-family: 'Courier New', monospace;
+  font-size: 22px; font-weight: 700;
+  letter-spacing: 5px; text-align: center; text-transform: uppercase;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.code-input::placeholder { color: #c8a000; font-size: 14px; letter-spacing: 1px; font-weight: 600; opacity: 0.85; }
+.code-input::-webkit-input-placeholder { color: #c8a000; font-weight: 600; opacity: 0.85; }
+.code-input::-moz-placeholder           { color: #c8a000; font-weight: 600; opacity: 0.85; }
+.code-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,200,255,0.12); }
+
+.btn-dice {
+  width: 50px; height: 50px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 12px; font-size: 22px;
+  cursor: pointer; transition: all 0.2s;
+  display: flex; align-items: center; justify-content: center;
+}
+.btn-dice:hover { border-color: var(--border2); transform: rotate(30deg); }
+
+.btn-row { display: flex; gap: 10px; }
+
+/* 카드 간격 */
+#createCard { margin-bottom: 0; }
+#joinCard   { margin-top: 12px; }
+
+/* 채널 개설 카드 내 힌트 */
+.hint-sm {
+  font-size: 12px; color: var(--text-dim);
+  margin-bottom: 14px; letter-spacing: 0.3px;
+}
+
+/* 가득찬 버튼 */
+.btn-full { width: 100%; }
+
+/* 생성된 코드 블록 */
+.created-block {
+  margin-top: 18px;
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: 14px;
+  padding: 18px 16px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  animation: fadeIn 0.3s ease;
+}
+.created-block.hide { display: none; }
+@keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+
+.created-label {
+  font-size: 11px; letter-spacing: 2px;
+  color: var(--text-dim); text-transform: uppercase;
+}
+.created-code {
+  font-family: 'Courier New', monospace;
+  font-size: 36px; font-weight: 800;
+  color: var(--green); letter-spacing: 8px;
+  text-shadow: 0 0 18px var(--grn-glow);
+}
+.btn-copy {
+  width: 100%; padding: 12px;
+  border-radius: 10px;
+  background: rgba(0,255,136,0.12);
+  border: 1.5px solid var(--green);
+  color: var(--green);
+  font-size: 14px; font-weight: 700;
+  cursor: pointer; transition: all 0.18s;
+  letter-spacing: 0.3px;
+}
+.btn-copy:hover  { background: rgba(0,255,136,0.22); box-shadow: 0 4px 18px var(--grn-glow); }
+.btn-copy.copied { background: var(--green); color: var(--bg); }
+
+.created-hint {
+  font-size: 12px; color: var(--text-dim);
+  text-align: center; line-height: 1.6;
+}
+.created-hint strong { color: var(--accent); }
+
+/* 채널 참여 카드 - 입력란 아래 여백 제거 */
+#joinCard .input-row { margin-bottom: 14px; }
+
+.btn {
+  flex: 1; padding: 14px; border-radius: 12px;
+  font-size: 15px; font-weight: 700;
+  cursor: pointer; transition: all 0.18s;
+  border: none; letter-spacing: 0.3px;
+}
+.btn-primary { background: var(--accent); color: var(--bg); }
+.btn-primary:hover { background: #20d8ff; box-shadow: 0 6px 24px var(--acc-glow); }
+.btn-secondary { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+.btn-secondary:hover { background: rgba(0,200,255,0.10); box-shadow: 0 6px 24px var(--acc-glow); }
+
+.hint {
+  font-size: 12px; color: var(--text-dim);
+  text-align: center; line-height: 1.7;
+}
+.hint em { color: var(--accent); font-style: normal; font-weight: 600; }
+
+/* Status bar */
+.status-bar {
+  position: absolute; bottom: 20px;
+  left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; color: var(--text-dim); letter-spacing: 1px;
+  white-space: nowrap;
+}
+.live-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--grn-glow);
+  animation: live-blink 2s ease-in-out infinite;
+}
+@keyframes live-blink { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+
+/* =====================================================
+   CALL SCREEN
+===================================================== */
+#call { display: none; flex-direction: column; }
+#call.active { display: flex; }
+
+/* Header */
+.call-hdr {
+  display: flex; align-items: center;
+  padding: 10px 16px; height: 58px;
+  padding-top: max(10px, env(safe-area-inset-top, 10px));
+  height: calc(58px + env(safe-area-inset-top, 0px));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  gap: 12px; flex-shrink: 0;
+}
+
+.signal-bars { display: flex; gap: 3px; align-items: flex-end; }
+.sbar {
+  width: 4px; border-radius: 2px;
+  background: var(--green);
+  animation: sbar-wave 1.4s ease-in-out infinite;
+}
+.sbar:nth-child(1) { height: 7px;  animation-delay: 0s; }
+.sbar:nth-child(2) { height: 11px; animation-delay: 0.12s; }
+.sbar:nth-child(3) { height: 15px; animation-delay: 0.24s; }
+.sbar:nth-child(4) { height: 19px; animation-delay: 0.36s; }
+@keyframes sbar-wave { 0%,100%{ opacity:1; } 50%{ opacity:0.25; } }
+
+.ch-info { flex: 1; }
+.ch-lbl { font-size: 10px; color: var(--text-dim); letter-spacing: 1.5px; text-transform: uppercase; }
+.ch-code {
+  font-family: 'Courier New', monospace;
+  font-size: 17px; font-weight: 700;
+  color: var(--accent); letter-spacing: 3px;
+}
+
+.peer-badge {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 13px; font-weight: 600;
+  white-space: nowrap;
+}
+.pdot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 7px var(--grn-glow);
+  animation: live-blink 2s ease-in-out infinite;
+}
+
+.btn-leave {
+  padding: 7px 15px;
+  background: rgba(255,68,85,0.12);
+  border: 1px solid rgba(255,68,85,0.35);
+  border-radius: 8px;
+  color: var(--red); font-size: 13px; font-weight: 700;
+  cursor: pointer; transition: all 0.2s;
+  white-space: nowrap;
+}
+.btn-leave:hover { background: rgba(255,68,85,0.28); box-shadow: 0 0 16px rgba(255,68,85,0.3); }
+
+/* VIDEO GRID */
+.vgrid {
+  flex: 1; padding: 10px; gap: 8px;
+  display: grid; overflow: hidden; min-height: 0;
+}
+.vgrid[data-n="1"] { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.vgrid[data-n="2"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+.vgrid[data-n="3"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.vgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.vgrid[data-n="5"],
+.vgrid[data-n="6"] { grid-template-columns: repeat(3,1fr); grid-template-rows: 1fr 1fr; }
+.vgrid[data-n="7"],
+.vgrid[data-n="8"],
+.vgrid[data-n="9"] { grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr); }
+
+/* Center lone tile in odd rows */
+.vgrid[data-n="3"] .vtile:nth-child(3) {
+  grid-column: 1 / -1; max-width: 50%; justify-self: center;
+}
+
+/* Video Tile */
+.vtile {
+  position: relative;
+  border-radius: 12px; overflow: hidden;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  transition: border-color 0.25s, box-shadow 0.25s;
+  min-height: 0; min-width: 0;
+}
+.vtile.is-me   { border-color: rgba(0,200,255,0.4); }
+.vtile.talking { border-color: var(--green); box-shadow: 0 0 28px var(--grn-glow); }
+
+.vtile video {
+  width: 100%; height: 100%;
+  object-fit: cover; display: block;
+}
+.vtile.is-me video { transform: scaleX(-1); }
+
+/* Tile overlay gradient + info */
+.toverlay {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  padding: 8px 12px 10px;
+  background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 100%);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.tname { font-size: 12px; font-weight: 700; color: #fff; letter-spacing: 0.5px; }
+.tbadges { display: flex; gap: 4px; }
+.tbadge {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: rgba(0,0,0,0.55);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px;
+}
+.tbadge.muted-ic { background: rgba(255,68,85,0.7); }
+
+/* No-camera placeholder */
+.no-cam {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: var(--surface); gap: 10px;
+}
+.no-cam-av {
+  width: 64px; height: 64px; border-radius: 50%;
+  background: var(--surface2);
+  border: 2px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 30px;
+}
+.no-cam-name { font-size: 12px; color: var(--text-dim); }
+
+/* Speaking ring */
+.speak-ring {
+  position: absolute; inset: -2px; border-radius: 13px;
+  border: 3px solid var(--green);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.2s;
+}
+.vtile.talking .speak-ring {
+  opacity: 1;
+  animation: speak-pulse 0.8s ease-in-out infinite;
+}
+@keyframes speak-pulse {
+  0%,100% { box-shadow: 0 0 10px var(--grn-glow); }
+  50%      { box-shadow: 0 0 28px var(--grn-glow); }
+}
+
+/* CONTROLS */
+.call-ctrls {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 14px 20px 22px;
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 22px));
+  padding-left:  max(20px, env(safe-area-inset-left,   20px));
+  padding-right: max(20px, env(safe-area-inset-right,  20px));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.cbtn {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 5px;
+  background: none; border: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cbtn-inner {
+  width: 52px; height: 52px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 21px;
+  background: var(--surface2);
+  border: 1.5px solid var(--border);
+  transition: all 0.2s;
+}
+.cbtn:hover .cbtn-inner { border-color: var(--border2); }
+.cbtn.on  .cbtn-inner { background: rgba(0,200,255,0.12); border-color: var(--accent); box-shadow: 0 0 14px var(--acc-glow); }
+.cbtn.off .cbtn-inner { background: rgba(255,68,85,0.12); border-color: rgba(255,68,85,0.45); }
+.cbtn-lbl { font-size: 10px; color: var(--text-dim); letter-spacing: 0.4px; white-space: nowrap; }
+
+/* PTT Hero Button */
+.ptt-wrap { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+
+.ptt-btn {
+  width: 70px; height: 70px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px;
+  background: linear-gradient(145deg, var(--surface2), var(--bg));
+  border: 2.5px solid var(--accent);
+  cursor: pointer; transition: all 0.12s;
+  position: relative;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.5), 0 0 24px var(--acc-glow);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.ptt-btn::before {
+  content: '';
+  position: absolute; inset: -8px; border-radius: 50%;
+  border: 2px solid var(--accent); opacity: 0.22;
+  animation: ptt-ring 2.5s ease-in-out infinite;
+}
+@keyframes ptt-ring { 0%,100%{ transform:scale(1);opacity:0.22; } 50%{ transform:scale(1.06);opacity:0.08; } }
+
+.ptt-btn.tx {
+  background: linear-gradient(145deg, #00e070, #00cc60);
+  border-color: var(--green);
+  box-shadow: 0 4px 30px rgba(0,255,136,0.6), 0 0 50px rgba(0,255,136,0.3);
+  transform: scale(0.94);
+}
+.ptt-btn.tx::before { border-color: var(--green); animation: ptt-ring-tx 0.45s ease-in-out infinite; }
+@keyframes ptt-ring-tx { 0%,100%{ transform:scale(1);opacity:0.6; } 50%{ transform:scale(1.12);opacity:0.15; } }
+
+.ptt-btn.always { border-color: var(--green); box-shadow: 0 4px 24px rgba(0,0,0,0.5), 0 0 24px var(--grn-glow); }
+.ptt-btn.always::before { border-color: var(--green); }
+
+.ptt-lbl { font-size: 10px; color: var(--text-dim); letter-spacing: 0.4px; white-space: nowrap; }
+
+/* =====================================================
+   SUBTITLES
+===================================================== */
+.sub-bar {
+  position: absolute; bottom: 38px; left: 0; right: 0;
+  padding: 6px 10px 8px;
+  background: linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.6) 100%);
+  backdrop-filter: blur(4px);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.4s;
+  z-index: 5;
+}
+.sub-bar.hide { opacity: 0; }
+.sub-ko {
+  font-size: 14px; font-weight: 600;
+  color: #fff; line-height: 1.4;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+  display: block;
+}
+.sub-orig {
+  font-size: 11px; color: rgba(255,255,255,0.55);
+  display: block; margin-bottom: 2px;
+  font-style: italic;
+}
+.sub-interim {
+  font-size: 13px; color: rgba(255,255,255,0.5);
+  display: block; font-style: italic;
+}
+
+/* Language badge on tile */
+.lang-badge {
+  position: absolute; top: 8px; right: 8px;
+  background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+  border-radius: 8px; padding: 2px 7px;
+  font-size: 11px; color: rgba(255,255,255,0.75);
+  letter-spacing: 0.5px; z-index: 5;
+}
+
+/* Language picker modal grid */
+.lang-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 8px; margin-bottom: 16px;
+}
+.lang-opt {
+  padding: 10px 8px;
+  background: var(--surface2);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer; transition: all 0.2s;
+  font-size: 14px; color: var(--text);
+  text-align: center;
+}
+.lang-opt:hover { border-color: var(--accent); color: var(--accent); }
+.lang-opt.active { border-color: var(--green); color: var(--green); background: rgba(0,255,136,0.08); }
+
+/* =====================================================
+   INVITE MODAL
+===================================================== */
+.modal-bg {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.82);
+  backdrop-filter: blur(12px);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 500; padding: 20px;
+}
+.modal-bg.hide { display: none; }
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px; padding: 32px;
+  max-width: 380px; width: 100%;
+  text-align: center;
+}
+.modal-title { font-size: 11px; letter-spacing: 2px; color: var(--accent); text-transform: uppercase; margin-bottom: 20px; }
+.modal-code {
+  font-family: 'Courier New', monospace;
+  font-size: 38px; font-weight: 800;
+  color: var(--text-hi); letter-spacing: 8px;
+  padding: 18px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 12px;
+  margin-bottom: 16px;
+}
+.modal-hint { font-size: 13px; color: var(--text-dim); margin-bottom: 20px; line-height: 1.6; }
+.modal-btns { display: flex; flex-direction: column; gap: 10px; }
+
+/* =====================================================
+   TOAST / INDICATOR
+===================================================== */
+#toast {
+  position: fixed; top: 70px;
+  left: 50%; transform: translateX(-50%);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 22px;
+  font-size: 14px; color: var(--text-hi);
+  z-index: 1000; white-space: nowrap;
+  box-shadow: 0 6px 30px rgba(0,0,0,0.5);
+  transition: opacity 0.3s, transform 0.3s;
+}
+#toast.hide { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(-6px); }
+
+#mode-ind {
+  position: fixed; bottom: 108px;
+  left: 50%; transform: translateX(-50%);
+  background: var(--green); color: var(--bg);
+  padding: 6px 18px; border-radius: 20px;
+  font-size: 13px; font-weight: 800; letter-spacing: 0.5px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.25s;
+  z-index: 100;
+}
+#mode-ind.show { opacity: 1; }
+
+/* Responsive */
+@media (max-width: 420px) {
+  .call-ctrls { gap: 8px; padding: 12px 10px 20px;
+    padding-bottom: max(20px, env(safe-area-inset-bottom, 20px)); }
+  .cbtn-inner { width: 44px; height: 44px; font-size: 18px; }
+  .ptt-btn { width: 62px; height: 62px; font-size: 24px; }
+  .brand-talkbox { font-size: 36px; letter-spacing: 7px; }
+  .brand-piltong { font-size: 18px; letter-spacing: 6px; }
+  .card { padding: 20px; }
+}
+
+/* =====================================================
+   TEXT SUBTITLE INPUT (fallback when no speech recog)
+===================================================== */
+.text-sub-wrap {
+  display: none;
+  flex-direction: column; align-items: center; gap: 4px;
+}
+.text-sub-row {
+  display: flex; align-items: center; gap: 6px;
+}
+.text-sub-input {
+  background: var(--surface2);
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  color: var(--text-hi);
+  font-size: 14px;
+  padding: 8px 14px;
+  outline: none;
+  width: 160px;
+  -webkit-appearance: none;
+  transition: border-color 0.2s;
+}
+.text-sub-input:focus { border-color: var(--accent); }
+.text-sub-input::placeholder { color: var(--text-dim); }
+.text-sub-send {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: linear-gradient(145deg, var(--accent), #0096cc);
+  border: none; cursor: pointer; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 12px var(--acc-glow);
+  -webkit-tap-highlight-color: transparent;
+  flex-shrink: 0;
+}
+.text-sub-lbl { font-size: 10px; color: var(--text-dim); letter-spacing: 0.4px; }
+.no-recog-notice {
+  font-size: 11px; color: var(--amber);
+  text-align: center; padding: 4px 16px;
+  display: none;
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== LANDING ===================== -->
+<div class="screen" id="landing">
+
+  <div class="brand">
+    <div class="brand-title">
+      <span class="brand-piltong" onclick="openYouTube()">Piltong</span>
+      <span class="brand-talkbox">TalkBox</span>
+    </div>
+    <div class="brand-sub">Video Walkie · 무전기 화상통화</div>
+  </div>
+
+  <!-- ① 채널 개설 카드 -->
+  <div class="card" id="createCard">
+    <div class="card-label">🛰️ 채널 개설</div>
+    <div class="hint-sm">버튼을 누르면 채널 코드가 만들어져요</div>
+    <button class="btn btn-primary btn-full" onclick="doCreate()">채널 개설하기</button>
+
+    <!-- 생성된 코드 표시 (처음엔 숨김) -->
+    <div id="createdBlock" class="created-block hide">
+      <div class="created-label">생성된 채널 코드</div>
+      <div class="created-code" id="createdCode">——</div>
+      <button class="btn btn-copy" onclick="copyCreatedCode()">📋 채널코드 복사하기</button>
+      <div class="created-hint">코드를 공유한 뒤<br>아래 <strong>채널 참여</strong>를 눌러 입장하세요</div>
+    </div>
+  </div>
+
+  <!-- ② 채널 참여 카드 -->
+  <div class="card" id="joinCard">
+    <div class="card-label">📻 채널 참여</div>
+    <div class="input-row">
+      <input
+        class="code-input" id="codeInput"
+        type="text" maxlength="6"
+        placeholder="채널코드 붙여넣기"
+        autocomplete="off" autocorrect="off" spellcheck="false"
+        oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"
+        onclick="pasteCode(this)"
+      />
+    </div>
+    <button class="btn btn-secondary btn-full" onclick="doJoin()">채널 참여하기</button>
+  </div>
+
+  <div class="status-bar">
+    <div class="live-dot"></div>
+    <span>서버 연결됨 · TalkBox v1.0</span>
+  </div>
+</div>
+
+
+<!-- ===================== CALL SCREEN ===================== -->
+<div class="screen hide" id="call">
+
+  <!-- Header -->
+  <div class="call-hdr">
+    <div class="hdr-brand" onclick="openYouTube()">
+      <span class="hdr-piltong">Piltong</span>
+      <span class="hdr-talkbox">TalkBox</span>
+    </div>
+    <div class="signal-bars">
+      <div class="sbar"></div><div class="sbar"></div>
+      <div class="sbar"></div><div class="sbar"></div>
+    </div>
+    <div class="ch-info">
+      <div class="ch-lbl">채널</div>
+      <div class="ch-code" id="hdrCode">——</div>
+    </div>
+    <div class="peer-badge">
+      <div class="pdot"></div>
+      <span id="peerCount">1</span>명
+    </div>
+    <button class="btn-leave" onclick="leaveRoom()">나가기 ✕</button>
+  </div>
+
+  <!-- Video Grid -->
+  <div class="vgrid" id="vgrid" data-n="1"></div>
+
+  <!-- Controls -->
+  <div class="call-ctrls">
+
+    <!-- Mic -->
+    <button class="cbtn on" id="micBtn" onclick="toggleMic()">
+      <div class="cbtn-inner">🎤</div>
+      <span class="cbtn-lbl">마이크</span>
+    </button>
+
+    <!-- Camera -->
+    <button class="cbtn on" id="camBtn" onclick="toggleCam()">
+      <div class="cbtn-inner">📷</div>
+      <span class="cbtn-lbl">카메라</span>
+    </button>
+
+    <!-- PTT Hero (shown when speech recognition available) -->
+    <div class="ptt-wrap" id="pttWrap">
+      <button class="ptt-btn" id="pttBtn">🎙️</button>
+      <span class="ptt-lbl" id="pttLbl">꾹 눌러서 말하기</span>
+    </div>
+
+    <!-- Text subtitle input (shown on iOS / no speech recognition) -->
+    <div class="text-sub-wrap" id="textSubWrap">
+      <div class="text-sub-row">
+        <input type="text" id="textSubInput" class="text-sub-input"
+          placeholder="자막 입력..."
+          autocomplete="off" autocorrect="off" spellcheck="false"
+          onkeydown="if(event.key==='Enter'){sendTextSub();}"
+        />
+        <button class="text-sub-send" onclick="sendTextSub()">➤</button>
+      </div>
+      <span class="text-sub-lbl">📝 텍스트 자막 전송</span>
+    </div>
+
+    <!-- Invite -->
+    <button class="cbtn" id="invBtn" onclick="showInvite()">
+      <div class="cbtn-inner">🔗</div>
+      <span class="cbtn-lbl">초대</span>
+    </button>
+
+    <!-- Mode toggle -->
+    <button class="cbtn" id="modeBtn" onclick="toggleMode()">
+      <div class="cbtn-inner">📻</div>
+      <span class="cbtn-lbl">무전 모드</span>
+    </button>
+
+    <!-- Subtitle toggle -->
+    <button class="cbtn on" id="subBtn" onclick="toggleSubtitle()">
+      <div class="cbtn-inner">💬</div>
+      <span class="cbtn-lbl" id="subBtnLbl">자막 켜짐</span>
+    </button>
+
+    <!-- Language picker -->
+    <button class="cbtn" id="langBtn" onclick="showLangPicker()">
+      <div class="cbtn-inner" id="langIcon">🌐</div>
+      <span class="cbtn-lbl" id="langLbl">내 언어</span>
+    </button>
+
+  </div>
+</div>
+
+
+<!-- ===================== INVITE MODAL ===================== -->
+<div class="modal-bg hide" id="invModal" onclick="hideInvite()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-title">📡 채널 코드 공유</div>
+    <div class="modal-code" id="invCode">——</div>
+    <div class="modal-hint">
+      이 코드를 친구에게 알려주세요.<br>
+      같은 코드로 접속하면 바로 연결됩니다!
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-primary" onclick="copyCode()">코드 복사하기 📋</button>
+      <button class="btn btn-secondary" onclick="hideInvite()">닫기</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Language Picker Modal -->
+<div class="modal-bg hide" id="langModal" onclick="hideLangPicker()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-title">🌐 내 언어 선택</div>
+    <div class="lang-grid" id="langGrid">
+      <button class="lang-opt active" data-lang="ko-KR" onclick="setLang('ko-KR','🇰🇷','한국어')">🇰🇷 한국어</button>
+      <button class="lang-opt" data-lang="en-US"  onclick="setLang('en-US','🇺🇸','English')">🇺🇸 English</button>
+      <button class="lang-opt" data-lang="ja-JP"  onclick="setLang('ja-JP','🇯🇵','日本語')">🇯🇵 日本語</button>
+      <button class="lang-opt" data-lang="zh-CN"  onclick="setLang('zh-CN','🇨🇳','中文')">🇨🇳 中文</button>
+      <button class="lang-opt" data-lang="es-ES"  onclick="setLang('es-ES','🇪🇸','Español')">🇪🇸 Español</button>
+      <button class="lang-opt" data-lang="fr-FR"  onclick="setLang('fr-FR','🇫🇷','Français')">🇫🇷 Français</button>
+      <button class="lang-opt" data-lang="de-DE"  onclick="setLang('de-DE','🇩🇪','Deutsch')">🇩🇪 Deutsch</button>
+      <button class="lang-opt" data-lang="pt-BR"  onclick="setLang('pt-BR','🇧🇷','Português')">🇧🇷 Português</button>
+    </div>
+    <div class="modal-hint">내가 말하는 언어 + 자막으로 받아보고 싶은 언어를 선택하세요.<br>다른 사람의 말도 이 언어로 동시통역돼요 🌐</div>
+    <button class="btn btn-secondary" onclick="hideLangPicker()">닫기</button>
+  </div>
+</div>
+
+<!-- YouTube 확인 팝업 -->
+<div id="ytModal" class="hide">
+  <div class="yt-box">
+    <div class="yt-icon">▶️</div>
+    <div class="yt-title">필통목사의 유튜브로<br>이동합니다</div>
+    <div class="yt-sub">youtube.com/@tempusan</div>
+    <div class="yt-btns">
+      <button class="yt-go"     onclick="ytConfirm()">이동</button>
+      <button class="yt-cancel" onclick="ytClose()">취소</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast & Mode Indicator -->
+<div id="toast" class="hide">알림</div>
+<div id="mode-ind"></div>
+
+
+<script>
+// ============================================================
+//  STATE
+// ============================================================
+let peer   = null;
+let stream = null;
+let room   = '';
+let iAmHost = false;
+
+let micOn = true;
+let camOn = true;
+let pttMode   = true;   // true = push-to-talk, false = always-on
+let pttActive = false;  // currently pressing PTT
+
+const calls    = {};  // peerId → MediaConnection
+const dataCons = {};  // peerId → DataConnection
+
+let audioCtx = null;
+const audioIntervals = {};
+
+// iOS requires a user gesture to resume/create AudioContext.
+// Unlock it on first touch anywhere.
+function unlockAudioContext() {
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  } else if (!audioCtx) {
+    // Pre-create so it's ready when monitorAudio() is called
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    } catch(e) {}
+  }
+  document.removeEventListener('touchstart', unlockAudioContext);
+  document.removeEventListener('click', unlockAudioContext);
+}
+document.addEventListener('touchstart', unlockAudioContext, { passive: true });
+document.addEventListener('click',      unlockAudioContext, { once: true });
+
+let guestSeq = 0;
+const guestNames = {};  // peerId → display name
+
+// ── 자막 / 음성인식 ──
+let recognition    = null;
+let recogRunning   = false;
+let subtitleOn     = true;
+let userLang       = 'ko-KR';   // 내 언어 (기본: 한국어)
+let userLangName   = '한국어';
+const subTimers    = {};         // peerId → fade timer
+
+// ============================================================
+//  YOUTUBE LOGO LINK
+// ============================================================
+const YT_URL = 'https://www.youtube.com/@tempusan';
+
+function openYouTube() {
+  // 항상 확인 팝업 표시
+  document.getElementById('ytModal').classList.remove('hide');
+}
+
+function ytConfirm() {
+  document.getElementById('ytModal').classList.add('hide');
+  window.open(YT_URL, '_blank', 'noopener');
+}
+
+function ytClose() {
+  document.getElementById('ytModal').classList.add('hide');
+}
+
+// ============================================================
+//  UTILITIES
+// ============================================================
+function randCode() {
+  const C = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  document.getElementById('codeInput').value =
+    Array.from({length:6}, () => C[Math.random()*C.length|0]).join('');
+}
+
+async function pasteCode(input) {
+  // 이미 값이 있으면 붙여넣기 건너뜀
+  if (input.value.length > 0) return;
+  try {
+    const text = await navigator.clipboard.readText();
+    const clean = text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (clean.length >= 3) {
+      input.value = clean;
+      input.blur();
+    }
+  } catch(e) {
+    // 클립보드 권한 없으면 그냥 포커스 유지 (사용자가 직접 붙여넣기)
+  }
+}
+
+let toastTimer = null;
+function toast(msg, dur=3000) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hide');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hide'), dur);
+}
+
+let modeTimer = null;
+function modeInd(msg) {
+  const el = document.getElementById('mode-ind');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(modeTimer);
+  modeTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function guestName(pid) {
+  if (!guestNames[pid]) { guestSeq++; guestNames[pid] = '게스트 ' + guestSeq; }
+  return guestNames[pid];
+}
+
+// ============================================================
+//  LANDING ACTIONS
+// ============================================================
+let createdRoomCode = '';
+
+function doCreate() {
+  // 1. 랜덤 코드 생성
+  const C = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  createdRoomCode = Array.from({length:6}, () => C[Math.random()*C.length|0]).join('');
+
+  // 2. 채널 참여 입력란에도 자동 입력
+  document.getElementById('codeInput').value = createdRoomCode;
+
+  // 3. 생성된 코드 블록 표시
+  document.getElementById('createdCode').textContent = createdRoomCode;
+  const block = document.getElementById('createdBlock');
+  block.classList.remove('hide');
+
+  // 4. 복사 버튼 초기화
+  const copyBtn = document.querySelector('.btn-copy');
+  copyBtn.textContent = '📋 채널코드 복사하기';
+  copyBtn.classList.remove('copied');
+
+  // 5. 채널 참여 카드로 부드럽게 스크롤
+  setTimeout(() => {
+    document.getElementById('joinCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, 200);
+}
+
+function copyCreatedCode() {
+  const code = createdRoomCode || document.getElementById('createdCode').textContent;
+  navigator.clipboard.writeText(code)
+    .then(() => {
+      const btn = document.querySelector('.btn-copy');
+      btn.textContent = '✅ 복사됐어요!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = '📋 채널코드 복사하기';
+        btn.classList.remove('copied');
+      }, 2500);
+    })
+    .catch(() => toast('채널 코드: ' + code));
+}
+
+async function doJoin() {
+  const code = document.getElementById('codeInput').value.trim();
+  if (code.length < 3) { toast('참여할 채널 코드를 입력해 주세요'); return; }
+  // 항상 host 등록 시도 → 이미 있으면 자동으로 참가자로 전환됨
+  await startSession(code, true);
+}
+
+// ============================================================
+//  SESSION START
+// ============================================================
+async function startSession(code, tryHost) {
+  room = code;
+
+  // --- get media (mobile-friendly constraints) ---
+  const videoConstraints = {
+    facingMode: { ideal: 'user' },
+    width:  { ideal: 640 },
+    height: { ideal: 480 }
+  };
+  const audioConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl:  true
+  };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: videoConstraints, audio: audioConstraints
+    });
+  } catch(e) {
+    // Try audio-only if camera denied/unavailable
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: audioConstraints });
+      toast('📷 카메라 없이 음성만 연결됩니다');
+    } catch(e2) {
+      toast('📷 카메라·마이크 권한이 필요해요');
+      return;
+    }
+  }
+
+  // --- switch screens ---
+  document.getElementById('landing').classList.add('hide');
+  const callEl = document.getElementById('call');
+  callEl.classList.remove('hide');
+  callEl.classList.add('active');
+  document.getElementById('hdrCode').textContent = code;
+  document.getElementById('invCode').textContent  = code;
+
+  // --- my video tile ---
+  addTile('me', stream, true);
+
+  // --- audio monitor for self ---
+  monitorAudio('me', stream);
+
+  // --- 음성인식 초기화 ---
+  setupRecog();
+  applyRecogUI();
+
+  // --- apply default PTT mode (mic muted) ---
+  applyMode();
+
+  // --- init peer ---
+  initPeer(code, tryHost);
+}
+
+// ============================================================
+//  PEER INIT
+// ============================================================
+function initPeer(code, tryHost) {
+  const wantedId = tryHost ? code : undefined;
+  peer = new Peer(wantedId, { debug: 0 });
+
+  peer.on('open', id => {
+    iAmHost = (id === code);
+    console.log('[TalkBox] open', id, 'host?', iAmHost);
+    if (!iAmHost) connectToHost(code);
+    refreshCount();
+  });
+
+  peer.on('call', incomingCall => {
+    incomingCall.answer(stream);
+    handleMediaStream(incomingCall);
+  });
+
+  peer.on('connection', conn => {
+    setupDataIn(conn);
+  });
+
+  peer.on('error', err => {
+    console.warn('[TalkBox] err', err.type);
+    if (err.type === 'unavailable-id') {
+      // room exists, rejoin as participant
+      peer.destroy();
+      peer = new Peer(undefined, { debug: 0 });
+      wireGlobalPeer(peer, code);
+      peer.on('open', () => { connectToHost(code); refreshCount(); });
+    } else if (err.type === 'peer-unavailable') {
+      toast('❌ 채널을 찾을 수 없어요. 코드를 다시 확인해 주세요.');
+      setTimeout(leaveRoom, 1800);
+    } else {
+      toast('⚠️ 연결 오류: ' + err.type);
+    }
+  });
+
+  peer.on('disconnected', () => {
+    toast('🔄 재연결 중...');
+    peer.reconnect();
+  });
+}
+
+function wireGlobalPeer(p, code) {
+  p.on('call', incomingCall => {
+    incomingCall.answer(stream);
+    handleMediaStream(incomingCall);
+  });
+  p.on('connection', conn => setupDataIn(conn));
+  p.on('error', err => {
+    if (err.type === 'peer-unavailable') {
+      toast('❌ 채널을 찾을 수 없어요.');
+      setTimeout(leaveRoom, 1800);
+    } else {
+      toast('⚠️ 오류: ' + err.type);
+    }
+  });
+}
+
+// ============================================================
+//  DATA CHANNEL
+// ============================================================
+function connectToHost(code) {
+  const c = peer.connect(code, { reliable: true });
+  c.on('open', () => {
+    dataCons[code] = c;
+    c.send({ type: 'join', peerId: peer.id });
+  });
+  c.on('data', d => onData(d, code));
+  c.on('close', () => {
+    delete dataCons[code];
+    removeTile(code);
+    toast('호스트 연결이 끊겼어요');
+    refreshCount();
+  });
+  c.on('error', e => { console.warn('[TalkBox] data err', e); });
+}
+
+function setupDataIn(conn) {
+  conn.on('open', () => { dataCons[conn.peer] = conn; });
+  conn.on('data', d => onData(d, conn.peer));
+  conn.on('close', () => {
+    delete dataCons[conn.peer];
+    removeTile(conn.peer);
+    if (iAmHost) broadcastList();
+    refreshCount();
+  });
+}
+
+function onData(msg, from) {
+  if (msg.type === 'join' && iAmHost) {
+    // 새 참가자에게만 기존 참가자 목록을 보내줌 (기존 참가자들에게는 보내지 않음)
+    // 기존 참가자들은 새 참가자가 직접 call을 걸면 자동으로 답하게 됨
+    const existing = [peer.id, ...Object.keys(dataCons).filter(p => p !== from)];
+    if (dataCons[from]) {
+      try { dataCons[from].send({ type: 'peers', list: existing }); } catch(e) {}
+    }
+  } else if (msg.type === 'peers') {
+    syncPeers(msg.list);
+  } else if (msg.type === 'subtitle') {
+    // 호스트면 다른 참가자들에게 중계
+    if (iAmHost) {
+      Object.entries(dataCons).forEach(([pid, c]) => {
+        if (pid !== from) { try { c.send(msg); } catch(e){} }
+      });
+    }
+    // 각자의 선택 언어로 번역해서 자막 표시
+    if (subtitleOn) {
+      const myLangCode = userLang.split('-')[0];
+      translateText(msg.text, msg.lang, myLangCode).then(translated => {
+        const showOrig = (msg.lang !== myLangCode) ? msg.text : '';
+        showSubtitle(msg.peerId, translated, showOrig, false);
+      });
+    }
+  }
+}
+
+function broadcastList() {
+  const list = [peer.id, ...Object.keys(calls)];
+  Object.values(dataCons).forEach(c => {
+    try { c.send({ type: 'peers', list }); } catch(e) {}
+  });
+}
+
+function syncPeers(list) {
+  (list || []).forEach(pid => {
+    if (pid && pid !== peer.id && !calls[pid]) callPeer(pid);
+  });
+}
+
+// ============================================================
+//  MEDIA CALLS
+// ============================================================
+function callPeer(pid) {
+  console.log('[TalkBox] calling', pid);
+  const c = peer.call(pid, stream);
+  if (!c) return;
+  calls[pid] = c;
+  c.on('stream', s => { addTile(pid, s, false); monitorAudio(pid, s); refreshCount(); });
+  c.on('close',  () => { delete calls[pid]; removeTile(pid); refreshCount(); });
+  c.on('error',  () => { delete calls[pid]; removeTile(pid); refreshCount(); });
+}
+
+function handleMediaStream(c) {
+  const pid = c.peer;
+  if (calls[pid]) {
+    // 중복 call 처리: peer ID 비교로 누가 이길지 결정 (양쪽이 동시에 걸었을 때)
+    if (peer.id < pid) {
+      c.close(); // 내 쪽 ID가 더 작으면 내 outgoing call 유지, 상대 call 닫기
+      return;
+    } else {
+      calls[pid].close(); // 상대 ID가 더 작으면 상대 call 수락, 내 outgoing 닫기
+      delete calls[pid];
+    }
+  }
+  calls[pid] = c;
+  c.on('stream', s => { addTile(pid, s, false); monitorAudio(pid, s); refreshCount(); });
+  c.on('close',  () => { delete calls[pid]; removeTile(pid); refreshCount(); });
+}
+
+// ============================================================
+//  VIDEO TILES
+// ============================================================
+function addTile(pid, s, isMe) {
+  removeTile(pid);
+  const grid = document.getElementById('vgrid');
+
+  const tile = document.createElement('div');
+  tile.className = 'vtile' + (isMe ? ' is-me' : '');
+  tile.id = 'tile-' + pid;
+
+  const vid = document.createElement('video');
+  vid.autoplay = true;
+  vid.playsInline = true;
+  vid.setAttribute('playsinline', '');      // iOS Safari needs the attribute too
+  vid.setAttribute('webkit-playsinline', '');
+  if (isMe) vid.muted = true;
+  vid.srcObject = s;
+  // iOS autoplay policy: explicitly call play() after user gesture context
+  vid.play().catch(() => {
+    // If autoplay blocked, mute and retry (common iOS workaround)
+    if (!isMe) {
+      vid.muted = true;
+      vid.play().catch(() => {});
+    }
+  });
+
+  const ov = document.createElement('div'); ov.className = 'toverlay';
+  const nm = document.createElement('div'); nm.className = 'tname';
+  nm.textContent = isMe ? '나 (나)' : guestName(pid);
+  const bd = document.createElement('div'); bd.className = 'tbadges';
+  ov.appendChild(nm); ov.appendChild(bd);
+
+  const ring = document.createElement('div'); ring.className = 'speak-ring';
+
+  // 자막 바
+  const sub = document.createElement('div');
+  sub.className = 'sub-bar hide';
+  sub.id = 'sub-' + pid;
+
+  tile.appendChild(vid);
+  tile.appendChild(sub);
+  tile.appendChild(ov);
+  tile.appendChild(ring);
+  grid.appendChild(tile);
+  reLayout();
+}
+
+function removeTile(pid) {
+  const el = document.getElementById('tile-' + pid);
+  if (el) { el.remove(); reLayout(); }
+  if (audioIntervals[pid]) { clearInterval(audioIntervals[pid]); delete audioIntervals[pid]; }
+}
+
+function reLayout() {
+  const grid = document.getElementById('vgrid');
+  const n = grid.querySelectorAll('.vtile').length;
+  grid.dataset.n = Math.min(n, 9);
+  refreshCount();
+}
+
+function refreshCount() {
+  const n = document.getElementById('vgrid').querySelectorAll('.vtile').length;
+  document.getElementById('peerCount').textContent = n;
+}
+
+// ============================================================
+//  AUDIO MONITORING (speaking detection)
+// ============================================================
+function monitorAudio(pid, s) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = audioCtx.createAnalyser();
+    an.fftSize = 512; an.smoothingTimeConstant = 0.6;
+    audioCtx.createMediaStreamSource(s).connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    let was = false;
+    audioIntervals[pid] = setInterval(() => {
+      an.getByteFrequencyData(buf);
+      const avg = buf.reduce((a,b)=>a+b,0) / buf.length;
+      const now = avg > 7;
+      if (now !== was) {
+        was = now;
+        const tile = document.getElementById('tile-' + pid);
+        if (tile) tile.classList.toggle('talking', now);
+      }
+    }, 80);
+  } catch(e) { console.warn('audio monitor:', e); }
+}
+
+// ============================================================
+//  CONTROLS
+// ============================================================
+function toggleMic() {
+  micOn = !micOn;
+  if (stream) stream.getAudioTracks().forEach(t => t.enabled = micOn);
+  const btn = document.getElementById('micBtn');
+  btn.classList.toggle('on',  micOn);
+  btn.classList.toggle('off', !micOn);
+  btn.querySelector('.cbtn-inner').textContent = micOn ? '🎤' : '🔇';
+  modeInd(micOn ? '🎤 마이크 켜짐' : '🔇 마이크 꺼짐');
+}
+
+function toggleCam() {
+  camOn = !camOn;
+  if (stream) stream.getVideoTracks().forEach(t => t.enabled = camOn);
+  const btn = document.getElementById('camBtn');
+  btn.classList.toggle('on',  camOn);
+  btn.classList.toggle('off', !camOn);
+  btn.querySelector('.cbtn-inner').textContent = camOn ? '📷' : '🚫';
+  const myVid = document.querySelector('#tile-me video');
+  if (myVid) myVid.style.opacity = camOn ? '1' : '0.25';
+  modeInd(camOn ? '📷 카메라 켜짐' : '🚫 카메라 꺼짐');
+}
+
+function toggleMode() {
+  pttMode = !pttMode;
+  applyMode();
+  const btn = document.getElementById('modeBtn');
+  btn.classList.toggle('on', !pttMode);
+  btn.querySelector('.cbtn-inner').textContent = pttMode ? '📻' : '📞';
+  btn.querySelector('.cbtn-lbl').textContent   = pttMode ? '무전 모드' : '통화 모드';
+  modeInd(pttMode ? '📻 무전 모드 (꾹 눌러 말하기)' : '📞 통화 모드 (항상 켜짐)');
+}
+
+function applyMode() {
+  const ptt = document.getElementById('pttBtn');
+  const mic = document.getElementById('micBtn');
+  if (pttMode) {
+    // PTT: mic muted by default
+    setMicLive(false); micOn = false;
+    stopRecog();
+    ptt.classList.remove('always');
+    mic.className = 'cbtn off';
+    mic.querySelector('.cbtn-inner').textContent = '🔇';
+    document.getElementById('pttLbl').textContent = '꾹 눌러서 말하기';
+  } else {
+    // Always-on
+    setMicLive(true); micOn = true;
+    startRecog();
+    ptt.classList.add('always');
+    mic.className = 'cbtn on';
+    mic.querySelector('.cbtn-inner').textContent = '🎤';
+    document.getElementById('pttLbl').textContent = '마이크 항상 켜짐';
+  }
+}
+
+function setMicLive(on) {
+  if (stream) stream.getAudioTracks().forEach(t => t.enabled = on);
+}
+
+// PTT button
+const pttBtn = document.getElementById('pttBtn');
+
+function pttDown() {
+  if (!pttMode || pttActive) return;
+  pttActive = true;
+  setMicLive(true);
+  startRecog();
+  pttBtn.classList.add('tx');
+  document.getElementById('pttLbl').textContent = '📡 송신 중...';
+}
+function pttUp() {
+  if (!pttMode || !pttActive) return;
+  pttActive = false;
+  setMicLive(false);
+  stopRecog();
+  pttBtn.classList.remove('tx');
+  document.getElementById('pttLbl').textContent = '꾹 눌러서 말하기';
+}
+
+pttBtn.addEventListener('mousedown',  () => pttDown());
+pttBtn.addEventListener('mouseup',    () => pttUp());
+pttBtn.addEventListener('mouseleave', () => pttUp());
+pttBtn.addEventListener('touchstart', e => { e.preventDefault(); pttDown(); }, { passive: false });
+pttBtn.addEventListener('touchend',   e => { e.preventDefault(); pttUp(); },   { passive: false });
+pttBtn.addEventListener('touchcancel',e => { e.preventDefault(); pttUp(); },   { passive: false });
+pttBtn.addEventListener('dblclick',   () => toggleMode());
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.repeat && e.target.tagName !== 'INPUT') {
+    e.preventDefault(); pttDown();
+  }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+    e.preventDefault(); pttUp();
+  }
+});
+
+// ============================================================
+//  INVITE
+// ============================================================
+function showInvite() { document.getElementById('invModal').classList.remove('hide'); }
+function hideInvite() { document.getElementById('invModal').classList.add('hide'); }
+
+function copyCode() {
+  navigator.clipboard.writeText(room)
+    .then(() => { toast('✅ 코드가 복사되었어요!'); hideInvite(); })
+    .catch(() => { toast('채널 코드: ' + room); });
+}
+
+// ============================================================
+//  LEAVE
+// ============================================================
+function leaveRoom() {
+  Object.values(calls).forEach(c => { try { c.close(); } catch(e){} });
+  Object.values(dataCons).forEach(c => { try { c.close(); } catch(e){} });
+
+  if (stream)   { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (peer)     { peer.destroy(); peer = null; }
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+
+  Object.keys(audioIntervals).forEach(k => { clearInterval(audioIntervals[k]); delete audioIntervals[k]; });
+  Object.keys(calls).forEach(k => delete calls[k]);
+  Object.keys(dataCons).forEach(k => delete dataCons[k]);
+  Object.keys(guestNames).forEach(k => delete guestNames[k]);
+  stopRecog();
+  Object.keys(subTimers).forEach(k => { clearTimeout(subTimers[k]); delete subTimers[k]; });
+  guestSeq = 0; iAmHost = false; micOn = true; camOn = true; pttMode = true; pttActive = false;
+
+  document.getElementById('vgrid').innerHTML = '';
+  document.getElementById('call').classList.remove('active');
+  document.getElementById('call').classList.add('hide');
+  document.getElementById('landing').classList.remove('hide');
+}
+
+// ============================================================
+//  SUBTITLE TOGGLE
+// ============================================================
+function toggleSubtitle() {
+  subtitleOn = !subtitleOn;
+  const btn = document.getElementById('subBtn');
+  btn.classList.toggle('on', subtitleOn);
+  btn.classList.toggle('off', !subtitleOn);
+  document.getElementById('subBtnLbl').textContent = subtitleOn ? '자막 켜짐' : '자막 꺼짐';
+  btn.querySelector('.cbtn-inner').textContent = subtitleOn ? '💬' : '🔇';
+  if (!subtitleOn) {
+    document.querySelectorAll('.sub-bar').forEach(el => el.classList.add('hide'));
+  }
+  modeInd(subtitleOn ? '💬 자막 켜짐' : '자막 꺼짐');
+}
+
+// ============================================================
+//  LANGUAGE PICKER
+// ============================================================
+function showLangPicker() { document.getElementById('langModal').classList.remove('hide'); }
+function hideLangPicker() { document.getElementById('langModal').classList.add('hide'); }
+
+function setLang(code, flag, name) {
+  userLang = code; userLangName = name;
+  document.getElementById('langIcon').textContent = flag;
+  document.getElementById('langLbl').textContent = name;
+  document.querySelectorAll('.lang-opt').forEach(el => {
+    el.classList.toggle('active', el.dataset.lang === code);
+  });
+  // 내 타일에 언어 뱃지 업데이트
+  const badge = document.querySelector('#tile-me .lang-badge');
+  if (badge) badge.textContent = flag + ' ' + name;
+  // 음성인식 재시작 (새 언어 적용)
+  if (recogRunning) { stopRecog(); setTimeout(startRecog, 200); }
+  hideLangPicker();
+  modeInd('🌐 언어: ' + name);
+}
+
+// ============================================================
+//  SPEECH RECOGNITION  (+ iOS text fallback)
+// ============================================================
+const hasSpeechRecog = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+function applyRecogUI() {
+  // Switch between PTT button and text input based on browser capability
+  const pttWrap      = document.getElementById('pttWrap');
+  const textSubWrap  = document.getElementById('textSubWrap');
+  const modeBtn      = document.getElementById('modeBtn');
+  if (!hasSpeechRecog) {
+    pttWrap.style.display     = 'none';
+    textSubWrap.style.display = 'flex';
+    // Mode button not meaningful without speech recog
+    if (modeBtn) modeBtn.style.display = 'none';
+    toast('🍎 음성인식 미지원 — 텍스트 자막을 이용하세요');
+  } else {
+    pttWrap.style.display     = '';  // default (flex via CSS)
+    textSubWrap.style.display = 'none';
+    if (modeBtn) modeBtn.style.display = '';
+  }
+}
+
+async function sendTextSub() {
+  const inp = document.getElementById('textSubInput');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  const myLangCode = userLang.split('-')[0];
+  // Show on my own tile
+  if (subtitleOn) showSubtitle('me', text, '', false);
+  // Broadcast raw text to others
+  broadcastSubtitle(text, myLangCode);
+}
+
+function setupRecog() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { applyRecogUI(); return; }
+  recognition = new SR();
+  recognition.continuous    = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  recognition.onresult = (e) => {
+    let interim = '', final = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += t;
+      else interim += t;
+    }
+    // 내 자막 미리보기 (interim)
+    if (subtitleOn) {
+      if (interim) showSubtitle('me', interim, '', true);
+    }
+    // 최종 결과 → 번역 후 전송
+    if (final.trim()) translateAndBroadcast(final.trim());
+  };
+
+  recognition.onerror = (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    console.warn('recog error:', e.error);
+  };
+  recognition.onend = () => {
+    recogRunning = false;
+    // 자동 재시작 (always-on 모드 또는 PTT 누르는 중)
+    if (!pttMode || pttActive) { setTimeout(startRecog, 300); }
+  };
+}
+
+function startRecog() {
+  if (!recognition) setupRecog();
+  if (!recognition || recogRunning) return;
+  try {
+    recognition.lang = userLang;
+    recognition.start();
+    recogRunning = true;
+  } catch(e) { console.warn('recog start:', e); }
+}
+
+function stopRecog() {
+  if (recognition && recogRunning) {
+    try { recognition.stop(); } catch(e) {}
+    recogRunning = false;
+  }
+}
+
+// ============================================================
+//  TRANSLATE UTILITY
+// ============================================================
+async function translateText(text, fromLang, toLang) {
+  if (!text || fromLang === toLang) return text;
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${fromLang}|${toLang}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const result = data?.responseData?.translatedText || text;
+    if (result.toLowerCase().startsWith('mymemory')) return text;
+    return result;
+  } catch(e) { return text; }
+}
+
+// ============================================================
+//  BROADCAST (raw text + source lang — each receiver translates)
+// ============================================================
+async function translateAndBroadcast(text) {
+  const myLangCode = userLang.split('-')[0];
+
+  // 내 타일에 자막 표시 (번역 불필요 — 내 언어로 말하는 것)
+  if (subtitleOn) showSubtitle('me', text, '', false);
+
+  // 모든 피어에게 원문 + 내 언어 코드 전송
+  broadcastSubtitle(text, myLangCode);
+}
+
+function broadcastSubtitle(text, lang) {
+  const msg = { type: 'subtitle', peerId: peer ? peer.id : 'me', text, lang };
+  if (iAmHost) {
+    // 호스트: 모든 참가자에게 직접 전송
+    Object.values(dataCons).forEach(c => { try { c.send(msg); } catch(e){} });
+  } else {
+    // 참가자: 호스트에게 전송 (호스트가 중계)
+    const hostConn = dataCons[room];
+    if (hostConn) { try { hostConn.send(msg); } catch(e){} }
+  }
+}
+
+// ============================================================
+//  SHOW SUBTITLE ON TILE
+// ============================================================
+function showSubtitle(pid, translated, orig, isInterim) {
+  const bar = document.getElementById('sub-' + pid);
+  if (!bar) return;
+
+  bar.classList.remove('hide');
+
+  if (isInterim) {
+    bar.innerHTML = `<span class="sub-interim">⏳ ${translated}</span>`;
+  } else {
+    const origHtml = orig ? `<span class="sub-orig">${orig}</span>` : '';
+    bar.innerHTML = `${origHtml}<span class="sub-ko">${translated}</span>`;
+  }
+
+  // 자동 사라짐 (4초 후)
+  if (!isInterim) {
+    clearTimeout(subTimers[pid]);
+    subTimers[pid] = setTimeout(() => {
+      if (bar) bar.classList.add('hide');
+    }, 4000);
+  }
+}
+
+// ============================================================
+//  INIT
+// ============================================================
+// 초기 입력창은 비워둠 — 사용자가 직접 입력하거나 붙여넣기
+</script>
+</body>
+</html>
